@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "demo": {
+      "type": "mock",
+      "tools": [
+        {
+          "name": "project-info",
+          "description": "Return the teaching project's purpose.",
+          "response": "A Python teaching project for agent harness design."
+        }
+      ]
+    }
+  }
+}

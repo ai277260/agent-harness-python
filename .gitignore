@@ -1,0 +1,32 @@
+# Python bytecode and build outputs
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+
+# Virtual environments and local secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Test and coverage outputs
+.pytest_cache/
+/.pytest_tmp/
+/.test-worktrees/
+.coverage
+.coverage.*
+/htmlcov/
+
+# Harness runtime data and task worktrees
+/.agent_context/
+/.agent_memory/
+/.agent_worktrees/
+/.worktrees/
+
+# OS metadata
+.DS_Store
+Thumbs.db
