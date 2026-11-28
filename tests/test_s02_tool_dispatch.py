@@ -25,9 +25,22 @@ def test_safe_path_normalizes_relative_and_absolute_paths(monkeypatch, tmp_path)
 
 def test_safe_path_rejects_resolved_symlink(monkeypatch, tmp_path):
     monkeypatch.setattr(code, "WORKDIR", tmp_path)
-    with patch.object(Path, "resolve", return_value=tmp_path.parent / "outside.txt"):
+    def resolve(path):
+        return tmp_path if path == tmp_path else tmp_path.parent / "outside.txt"
+
+    with patch.object(Path, "resolve", autospec=True, side_effect=resolve):
         with pytest.raises(ValueError, match="workspace"):
             code.safe_path("link/outside.txt")
+
+
+def test_safe_path_resolves_path_objects_from_handler_root(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    worktree = tmp_path / "checkout"
+    expected = worktree / "notes.txt"
+    assert code.safe_path(Path("draft/../notes.txt"), workdir=Path("checkout")) == expected
+    assert code.safe_path(expected, workdir=worktree) == expected
+    with pytest.raises(ValueError, match="workspace"):
+        code.safe_path(Path("../notes.txt"), workdir=worktree)
 
 
 def test_file_handlers_read_write_and_edit(monkeypatch, tmp_path):

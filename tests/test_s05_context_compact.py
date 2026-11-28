@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -130,9 +131,8 @@ def test_agent_compacts_and_keeps_recent_files_in_lru_order(disk, tmp_path):
     assert code.COMPACTED_RESULT not in json.dumps(transcript)
 
 
-def test_failed_summary_continues_with_level_two(disk, caplog):
-    def summarize(*args):
-        raise RuntimeError("summary backend unavailable")
+def test_failed_summary_stays_at_level_two_for_remaining_turns(disk, caplog):
+    summarize = Mock(side_effect=RuntimeError("summary backend unavailable"))
 
     def model(_system, messages):
         if len(messages) == 1:
@@ -140,12 +140,20 @@ def test_failed_summary_continues_with_level_two(disk, caplog):
                 {"type": "tool_use", "id": str(index), "name": "bash", "input": {"command": str(index)}}
                 for index in range(4)
             ]
-        assert [block["content"] for block in messages[-1]["content"]] == [
-            code.COMPACTED_RESULT, "1", "2", "3",
+        results = [
+            block["content"]
+            for message in messages if message["role"] == "user" and isinstance(message["content"], list)
+            for block in message["content"] if block["type"] == "tool_result"
         ]
+        if len(results) == 4:
+            assert results == [code.COMPACTED_RESULT, "1", "2", "3"]
+            return "tool_use", [{
+                "type": "tool_use", "id": "4", "name": "bash", "input": {"command": "4"},
+            }]
+        assert results == [code.COMPACTED_RESULT, code.COMPACTED_RESULT, "2", "3", "4"]
         return "end_turn", [{"type": "text", "text": "Finished."}]
 
-    params = code.QueryParams((("user", "Review files"),), "Work on the project.", 2)
+    params = code.QueryParams((("user", "Review files"),), "Work on the project.", 3)
     state, history = code.agent_loop(
         params, model, None, summarize, {"bash": lambda command: (command, False)},
         context_char_limit=1, transcripts_dir=Path("transcripts"),
@@ -153,5 +161,7 @@ def test_failed_summary_continues_with_level_two(disk, caplog):
     assert state.transition == "done"
     assert history[-1]["content"][0]["text"] == "Finished."
     assert "Context summary failed" in caplog.text
+    summarize.assert_called_once()
+    assert len(disk) == 1
     transcript = json.loads(next(iter(disk.values())))
     assert [block["content"] for block in transcript[-1]["content"]] == ["0", "1", "2", "3"]

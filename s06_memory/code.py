@@ -11,6 +11,8 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
+import psutil
+
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -24,49 +26,16 @@ def write_json(path, data):
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
 
 
-def _pid_is_alive(pid: int) -> bool:
-    if not 0 < pid < 2**32:
-        return False
-    if os.name == "nt":
-        return _windows_pid_is_alive(pid)
+def _process_start_time(pid: object) -> float | None:
+    if type(pid) is not int or not 0 < pid < 2**32:
+        return None
     try:
-        os.kill(pid, 0)
-    except (ProcessLookupError, OverflowError):
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def _windows_pid_is_alive(pid: int) -> bool:
-    import ctypes
-    from ctypes import wintypes
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    kernel.WaitForSingleObject.restype = wintypes.DWORD
-    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-    kernel.CloseHandle.restype = wintypes.BOOL
-
-    handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
-    if not handle:
-        error = ctypes.get_last_error()
-        if error == 87:  # ERROR_INVALID_PARAMETER: no such PID
-            return False
-        if error == 5:  # ERROR_ACCESS_DENIED
-            return True
-        raise ctypes.WinError(error)
-    try:
-        result = kernel.WaitForSingleObject(handle, 0)
-        if result == 0:  # WAIT_OBJECT_0: process exited
-            return False
-        if result == 258:  # WAIT_TIMEOUT: process still running
-            return True
-        raise ctypes.WinError(ctypes.get_last_error())
-    finally:
-        kernel.CloseHandle(handle)
+        process = psutil.Process(pid)
+        if process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+            return None
+        return process.create_time()
+    except (psutil.NoSuchProcess, OverflowError):
+        return None
 
 
 def _lock_guard(file):
@@ -133,13 +102,26 @@ class DreamConsolidator:
                 previous = None
             if previous is not None:
                 try:
-                    previous_pid = int(previous)
+                    owner = json.loads(previous)
                 except ValueError:
-                    previous_pid = 0  # An incomplete legacy lock has no valid owner.
-                if _pid_is_alive(previous_pid):
+                    owner = None
+                # Legacy lock files contain just a PID.
+                previous_pid = owner.get("pid") if isinstance(owner, dict) else owner
+                previous_start = owner.get("started_at") if isinstance(owner, dict) else None
+                try:
+                    current_start = _process_start_time(previous_pid)
+                except psutil.AccessDenied:
                     yield False
                     return
-            atomic_write_text(self.lock_path, str(os.getpid()))
+                if current_start is not None and (previous_start is None or previous_start == current_start):
+                    yield False
+                    return
+
+            pid = os.getpid()
+            started_at = _process_start_time(pid)
+            if started_at is None:
+                raise RuntimeError("Could not determine the Dream process start time.")
+            write_json(self.lock_path, {"pid": pid, "started_at": started_at})
             try:
                 if previous is not None:
                     logger.warning("Recovered stale dream lock (PID %s)", previous_pid)

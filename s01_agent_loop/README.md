@@ -8,7 +8,7 @@
 
 ## 为什么拆分 QueryParams 和 QueryState
 
-`QueryParams` 保存一次查询的不可变输入，包括初始 `messages`、`system_prompt` 和 `max_turns`。初始消息用由角色和文本组成的元组表示。循环从这份输入创建自己的消息记录，再追加模型回复和工具结果。
+`QueryParams` 保存一次查询的不可变输入，包括初始 `messages`、`system_prompt` 和 `max_turns`。初始消息用由角色和文本组成的元组表示，只接受 `user` 或 `assistant` 和字符串正文。系统提示通过 `system_prompt` 单独传入。循环从这份输入创建自己的消息记录，再追加模型回复和工具结果。
 
 `QueryState` 只记录运行中变化的 `turn_count` 和 `transition`。这样，后续章节可以压缩运行中的消息记录并保留原始输入，也可以为重试或续跑检查点保存轮数、阶段和消息记录。续跑还需要保存已执行的工具结果，才能判断哪些命令已执行。
 

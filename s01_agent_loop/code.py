@@ -27,7 +27,17 @@ class QueryParams:
     max_turns: int
 
     def __post_init__(self):
-        object.__setattr__(self, "messages", tuple(tuple(message) for message in self.messages))
+        messages = []
+        for index, message in enumerate(self.messages):
+            if not isinstance(message, (tuple, list)) or len(message) != 2:
+                raise ValueError(f"Message {index} must be a (role, content) pair.")
+            role, content = message
+            if not isinstance(role, str) or role not in ("user", "assistant"):
+                raise ValueError(f"Message {index} role must be 'user' or 'assistant'.")
+            if not isinstance(content, str):
+                raise ValueError(f"Message {index} content must be a string.")
+            messages.append((role, content))
+        object.__setattr__(self, "messages", tuple(messages))
 
 
 @dataclass

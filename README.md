@@ -1,29 +1,64 @@
-# Claude Code Agent Harness 教学项目
+# Learn Claude Code · Native LLM Agent Harness
 
-用九章可运行的 Python 示例，从一次模型调用逐步搭到包含工具、委托、上下文压缩和后台记忆整合的 coding agent。教学设计参考 [shareAI-lab/learn-claude-code](https://github.com/shareAI-lab/learn-claude-code)。
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#quick-start)
+[![pytest test suite](https://img.shields.io/badge/pytest-test%20suite-blue?logo=pytest&logoColor=white)](#quick-start)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## 章节导航
+## About · 项目简介
 
-| 章节 | 核心洞见 | 运行命令 |
-| --- | --- | --- |
-| [s01 Agent 循环](s01_agent_loop/README.md) | 工具结果反馈给模型，就能继续下一轮 | `python -m s01_agent_loop.code --mock` |
-| [s02 工具分发](s02_tool_dispatch/README.md) | handler 和 schema 决定工具，循环保持同一结构 | `python -m s02_tool_dispatch.code --mock` |
-| [s03 待办清单](s03_todo_write/README.md) | 用结构化待办记录进度，连续遗漏时提示模型 | `python -m s03_todo_write.code --mock` |
-| [s04 子代理](s04_subagent/README.md) | 委托隔离消息，主循环只接收摘要 | `python -m s04_subagent.code --mock` |
-| [s05 上下文压缩](s05_context_compact/README.md) | 分别压缩大输出、旧结果和整段历史 | `python -m s05_context_compact.code --mock` |
-| [s06 记忆](s06_memory/README.md) | 后台任务在满足门禁后合并跨会话记忆 | `python -m s06_memory.code` |
-| [s07 任务系统](s07_task_system/README.md) | 依赖边的两端同步更新，完成时释放下游任务 | `python -m s07_task_system.code` |
-| [s08 MCP 与 Git worktree](s08_mcp_worktree/README.md) | 插件扩展工具池，独立 checkout 隔离会写文件的任务 | `python -m s08_mcp_worktree.code` |
-| [s09 综合示例](s09_comprehensive/README.md) | 从同一个入口按需组装各章模块 | `python -m harness "帮我概览仓库结构"` |
+A from-scratch educational implementation of a Claude Code–style LLM agent harness in Python, built directly on the Anthropic and OpenAI SDKs without LangChain or other heavyweight frameworks.
 
-## 运行与测试
+九个可运行章节从最小模型循环出发，逐步加入工具调度、任务委托、上下文管理和后台记忆整合。默认演示使用本地 mock，无需 API Key。
 
-在仓库根目录使用 Python 3.11 或更新版本。统一入口默认运行离线示例。加 `--live` 可调用真实模型，需要对应的原生 SDK，以及 `ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`。Bash 的配置见 [s01 运行说明](s01_agent_loop/README.md#运行方式)。MCP 配置、Dream 和 task worktree 的选项见 [s09 运行说明](s09_comprehensive/README.md#运行方式)。
+## Features · 核心特性
+
+- **Workspace path sandbox · 工作区路径约束.** `safe_path` resolves absolute paths, parent traversals and symlinks, then checks that each file-tool target stays inside the handler’s workspace root. Bash runs with the invoking user’s permissions.
+- **Three-level context compaction · 三级上下文压缩.** Large tool results over 30,000 characters go to disk and return a 2,000-character preview and path. The model sees only the three newest tool results in full. If the compacted history still exceeds the size limit, the harness atomically archives the transcript before requesting a summary and appends up to five recently used file paths. A failed summary is logged and disables Level 3 for the rest of the session. The loop continues with the Level 2 view.
+- **Subagent context isolation · 子代理上下文隔离.** Each delegated task starts with a fresh message list and a dedicated system prompt. The parent receives the final summary as a tool result.
+- **Dream with stale lock recovery · 后台记忆整合与僵尸锁恢复.** A background `Future` exposes errors to the caller. Dream scans under an exclusive OS file lock, compares the recorded PID and process start time, and recovers stale locks even after PID reuse. Eligible runs merge and deduplicate session notes, remove expired records and atomically replace the capped memory index.
+- **Git worktree isolation · 并行任务目录隔离.** Each delegated task can use a separate checkout. Task commands run from that worktree and file tools use it as their workspace root. An integration test runs two tasks in parallel and verifies that each can write the same relative filename independently.
+- **Task dependencies and mock MCP · 任务依赖与模拟 MCP.** The task manager updates both ends of each dependency and releases blocked tasks when their prerequisites finish. A JSON configuration loads mock MCP schemas and handlers into the same tool pool as the built-ins.
+
+## Repository Layout · 目录结构
+
+Each chapter includes runnable Python code and a Chinese design walkthrough.
+
+| Directory | What it solves |
+| --- | --- |
+| [`s01_agent_loop/`](s01_agent_loop/) | Keeps model calls, tool feedback and stopping conditions in a bounded loop with immutable query inputs. |
+| [`s02_tool_dispatch/`](s02_tool_dispatch/) | Adds tools through schemas and named handlers while containing file operations within the workspace. |
+| [`s03_todo_write/`](s03_todo_write/) | Makes multi-step progress explicit and reminds the model when it stops updating the plan. |
+| [`s04_subagent/`](s04_subagent/) | Delegates focused work without adding the child conversation to the parent context. |
+| [`s05_context_compact/`](s05_context_compact/) | Limits long-running context while preserving archived output and keeping the session usable when summarization fails. |
+| [`s06_memory/`](s06_memory/) | Consolidates cross-session notes in the background with eligibility checks and stale PID recovery. |
+| [`s07_task_system/`](s07_task_system/) | Keeps dependency links consistent as blockers are added or completed. |
+| [`s08_mcp_worktree/`](s08_mcp_worktree/) | Adds mock plugin tools and gives delegated tasks independent Git checkouts. |
+| [`s09_comprehensive/`](s09_comprehensive/) | Composes the previous chapters behind one entry point with optional memory and worktrees. |
+
+## Quick Start
+
+Run these commands from the repository root with Python 3.11 or later. Git is required for the worktree integration test.
 
 ```sh
-python -m harness "帮我概览仓库结构"
 python -m pip install -r requirements.txt
 python -m pytest tests/ -q
+python -m harness "帮我概览仓库结构"
 ```
 
-模型、Bash 和 MCP 测试使用 mock。Worktree 集成测试需要 Git，并在临时仓库内验证隔离。
+The demo runs offline and prints an overview of the nine chapter directories. For live model calls, set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and pass `--live`. See the [integrated demo](s09_comprehensive/README.md#运行方式) for optional memory and worktree configuration.
+
+## License · 开源协议
+
+Released under the [MIT License](LICENSE).
+
+## Known Limitations / 设计取舍
+
+- **L1 output artifacts.** Large tool outputs are written directly to unique files. An interrupted write can leave a partial artifact on disk. The L3 transcript and Dream memory index use atomic replacement.
+- **Worktree subagent output.** Worktree subagents run their own tool loop. Their intermediate results stay in the child context, so large outputs from that loop are not spilled to disk by the parent’s L1 policy. The parent sees the final summary.
+- **Absolute file references.** The L3 summary includes resolved absolute paths in `recent_files` to distinguish files in different worktrees. Those references are local to the original checkout and can become stale after moving the repo or removing a worktree.
+
+## Acknowledgments · 致谢
+
+The architecture and chapter sequence draw on [shareAI-lab/learn-claude-code](https://github.com/shareAI-lab/learn-claude-code). This implementation adds stale lock recovery, atomic writes and graceful fallback on summarization failures.
+
+本项目架构设计与教学脉络参考并致敬了开源项目 shareAI-lab/learn-claude-code。本项目在此基础上进行了工程级健壮性加固（如死锁恢复、原子写、异常降级等）。

@@ -1,3 +1,4 @@
+import json
 import os
 from concurrent.futures import Future
 from contextlib import nullcontext
@@ -85,27 +86,43 @@ def test_prune_caps_index_at_200_lines(dream, monkeypatch):
 def test_reclaims_dead_pid_and_keeps_exclusive_lock(tmp_path, monkeypatch, caplog):
     dream = code.DreamConsolidator(tmp_path, enabled=True)
     dream.lock_path.write_text("12345", encoding="utf-8")
-    probe = Mock(return_value=False)
-    monkeypatch.setattr(code, "_pid_is_alive", probe)
+    probe = Mock(side_effect=lambda pid: 200.0 if pid == os.getpid() else None)
+    monkeypatch.setattr(code, "_process_start_time", probe)
 
     with dream._acquire_lock() as acquired:
         assert acquired
-        assert dream.lock_path.read_text(encoding="utf-8") == str(os.getpid())
-        probe.assert_called_once_with(12345)
+        assert json.loads(dream.lock_path.read_text(encoding="utf-8")) == {
+            "pid": os.getpid(), "started_at": 200.0,
+        }
+        assert [call.args for call in probe.call_args_list] == [(12345,), (os.getpid(),)]
         with code.DreamConsolidator(tmp_path)._acquire_lock() as second:
             assert not second
     assert not dream.lock_path.exists()
     assert "Recovered stale dream lock" in caplog.text
 
 
-def test_existing_live_pid_is_left_untouched(tmp_path, monkeypatch):
+@pytest.mark.parametrize("previous", ["12345", '{"pid": 12345, "started_at": 100.0}'])
+def test_existing_live_owner_is_left_untouched(tmp_path, monkeypatch, previous):
     dream = code.DreamConsolidator(tmp_path, enabled=True)
-    dream.lock_path.write_text("12345", encoding="utf-8")
-    monkeypatch.setattr(code, "_pid_is_alive", Mock(return_value=True))
+    dream.lock_path.write_text(previous, encoding="utf-8")
+    monkeypatch.setattr(code, "_process_start_time", Mock(return_value=100.0))
 
     with dream._acquire_lock() as acquired:
         assert not acquired
-    assert dream.lock_path.read_text(encoding="utf-8") == "12345"
+    assert dream.lock_path.read_text(encoding="utf-8") == previous
+
+
+def test_reused_pid_with_different_start_time_is_reclaimed(tmp_path, monkeypatch, caplog):
+    dream = code.DreamConsolidator(tmp_path, enabled=True)
+    dream.lock_path.write_text('{"pid": 12345, "started_at": 100.0}', encoding="utf-8")
+    monkeypatch.setattr(code, "_process_start_time", Mock(return_value=200.0))
+
+    with dream._acquire_lock() as acquired:
+        assert acquired
+        assert json.loads(dream.lock_path.read_text(encoding="utf-8")) == {
+            "pid": os.getpid(), "started_at": 200.0,
+        }
+    assert "Recovered stale dream lock" in caplog.text
 
 
 def test_start_future_exposes_background_exception(dream, monkeypatch):

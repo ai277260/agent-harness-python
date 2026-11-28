@@ -99,6 +99,7 @@ def agent_loop(
     context_char_limit: int = CONTEXT_CHAR_LIMIT, task_handler=None,
 ):
     recent_files = {}
+    l3_failed = False
     if tool_handlers is None:
         tool_handlers = {**s02.TOOL_HANDLERS, "bash": s02.bash_handler(output_limit=None)}
 
@@ -118,11 +119,13 @@ def agent_loop(
                     del recent_files[next(iter(recent_files))]
 
     def call_with_compaction(system_prompt, messages):
+        nonlocal l3_failed
         view = micro_compact(messages)
-        if len(messages) > 1 and len(json.dumps(view, ensure_ascii=False)) > context_char_limit:
-            if compact_history(
+        if not l3_failed and len(messages) > 1 and len(json.dumps(view, ensure_ascii=False)) > context_char_limit:
+            l3_failed = not compact_history(
                 messages, summarize, reversed(recent_files), transcripts_dir, summary_history=view,
-            ):
+            )
+            if not l3_failed:
                 view = messages
         return call_model(system_prompt, view)
 

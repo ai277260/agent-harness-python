@@ -19,8 +19,8 @@ QueryState = s01.QueryState
 
 
 def safe_path(p: str | Path, *, workdir: Path | None = None) -> Path:
-    root = WORKDIR if workdir is None else workdir.resolve()
-    path = (root / p).resolve()
+    root = Path(WORKDIR if workdir is None else workdir).resolve()
+    path = (root / Path(p)).resolve()
     if not path.is_relative_to(root):
         raise ValueError("Path must stay inside the workspace.")
     return path

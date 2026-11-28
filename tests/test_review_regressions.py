@@ -15,6 +15,19 @@ def test_query_params_freeze_caller_owned_message_lists():
     assert params.messages == (("user", "Original prompt"),)
 
 
+@pytest.mark.parametrize("message, error", [
+    ("ab", "pair"),
+    (("user",), "pair"),
+    (("user", "prompt", "extra"), "pair"),
+    ((None, "prompt"), "role"),
+    (("system", "prompt"), "role"),
+    (("user", {}), "content"),
+])
+def test_query_params_reject_malformed_messages(message, error):
+    with pytest.raises(ValueError, match=error):
+        QueryParams((message,), "System prompt", 1)
+
+
 def test_atomic_write_preserves_destination_if_replace_fails(monkeypatch):
     target = Path("memory/MEMORY.md")
     files = {target: "Old index"}
